@@ -15,7 +15,11 @@ function identidadSeguimiento_(p){
   if(p.unidad_id && !unidades.some(function(f){return f.id===p.unidad_id;}))throw errorSeguimiento_('NO_AUTORIZADO','La unidad no pertenece a su ámbito.');
   return {usuario:u,unidades:unidades,universo:universo,seleccion:unidades.filter(function(f){return !p.unidad_id||f.id===p.unidad_id;})};
 }
-function cuentaActualSeguimiento_(boleto){return _cuentaDelBoleto(verificarBoleto(boleto,secretoDeBoletos(),DESTINO_PORTAL,Date.now()),leerTabla(HOJAS.USUARIOS));}
+function cuentaActualSeguimiento_(boleto){
+  var verificado=autenticarSesionPortal(boleto);
+  if(!verificado.ok)return verificado;
+  return _cuentaDelBoleto(verificado,leerTabla(HOJAS.USUARIOS));
+}
 function tablaSeguimiento_(id,nombre,requeridos,opcional){
   if(!id)throw errorSeguimiento_('FUENTE_PENDIENTE','Fuente sin configurar.');
   var hoja=SpreadsheetApp.openById(id).getSheetByName(nombre);

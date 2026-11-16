@@ -6,7 +6,9 @@
 //
 //   base64url(JSON {c, u, d, v, n, r, x}) + '.' + base64url(HMAC-SHA256(cuerpo, secreto))
 //
-//   c = coordinacion_id   u = usuario   d = destino_id ('portal' para la sesión)
+//   c = coordinacion_id   u = usuario   d = destino_id
+// La sesión del portal usa emitirSesionPortal/verificarSesionPortal, abajo.
+// El antiguo d='portal' ya no autentica en el portal.
 //   v = vencimiento, en milisegundos desde época
 //   n = nombre de la coordinación o de la persona (opcional)
 //   r = rol de la cuenta: NUTRICION, PSICOLOGIA… (opcional; fase 7)
@@ -83,4 +85,41 @@ function verificarBoleto(boleto, secreto, destino, ahora) {
   }
   return { ok: true, coordinacion_id: datos.c, usuario: datos.u, destino: datos.d, vence: datos.v,
            nombre: datos.n || '', rol: datos.r || '', unidad_id: datos.x || '' };
+}
+
+// Contrato exclusivo del portal. No usa c/u/d/v: incluso un verificador viejo
+// de destinos con una clave reutilizada rechaza este cuerpo por estructura.
+function emitirSesionPortal(usuario, coordinacionId, ahora, secreto) {
+  if (!_secretoValido(secreto)) throw new Error('CONFIGURACION_CRIPTOGRAFICA_INVALIDA');
+  var datos = { tipo: 'sesion_portal', aud: 'portalpromocion', version: 2,
+                usuario: usuario, coordinacion_id: coordinacionId,
+                emitido: ahora, vence: ahora + VIDA_BOLETO_PORTAL_DIAS * 86400000 };
+  var cuerpo = _b64(JSON.stringify(datos));
+  return cuerpo + '.' + _firma(cuerpo, secreto);
+}
+
+function verificarSesionPortal(boleto, secreto, ahora) {
+  var invalido = { ok: false, code: 'BOLETO_INVALIDO',
+                   message: 'El acceso no es válido. Vuelva a entrar.' };
+  if (!_secretoValido(secreto)) return invalido;
+  var partes = String(boleto || '').split('.');
+  if (partes.length !== 2 || !partes[0] || !partes[1] ||
+      !_mismaCadena(_firma(partes[0], secreto), partes[1])) return invalido;
+  var d;
+  try { d = JSON.parse(_desdeB64(partes[0])); } catch (e) { return invalido; }
+  var campos = ['tipo', 'aud', 'version', 'usuario', 'coordinacion_id', 'emitido', 'vence'];
+  if (!d || Object.keys(d).length !== campos.length ||
+      Object.keys(d).some(function (k) { return campos.indexOf(k) === -1; }) ||
+      d.tipo !== 'sesion_portal' || d.aud !== 'portalpromocion' || d.version !== 2 ||
+      typeof d.usuario !== 'string' || !d.usuario ||
+      typeof d.coordinacion_id !== 'string' || !d.coordinacion_id ||
+      typeof d.emitido !== 'number' || !isFinite(d.emitido) || Math.floor(d.emitido) !== d.emitido ||
+      typeof d.vence !== 'number' || !isFinite(d.vence) || Math.floor(d.vence) !== d.vence ||
+      d.emitido < 0 || d.emitido > ahora || d.vence <= d.emitido ||
+      d.vence - d.emitido > VIDA_BOLETO_PORTAL_DIAS * 86400000) return invalido;
+  if (d.vence <= ahora) {
+    return { ok: false, code: 'BOLETO_VENCIDO', message: 'Su acceso venció. Vuelva a entrar.' };
+  }
+  return { ok: true, usuario: d.usuario, coordinacion_id: d.coordinacion_id,
+           emitido: d.emitido, vence: d.vence };
 }

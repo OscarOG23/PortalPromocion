@@ -10,6 +10,7 @@ var HOJAS = {
 };
 
 var PROPIEDAD_SECRETO = 'SECRETO_BOLETOS';
+var PROPIEDAD_SECRETO_SESION = 'SECRETO_SESION';
 
 // Perfil de la cuenta (columna `rol` de USUARIOS). Las coordinaciones son
 // cuentas compartidas; los demás perfiles son cuentas de persona.
@@ -75,7 +76,26 @@ function periodoActual() {
 // El secreto no vive en la hoja: quien pueda leer la hoja no debe poder
 // fabricar boletos. Se crea con generarSecretoDeBoletos() (Setup.gs).
 function secretoDeBoletos() {
-  var s = PropertiesService.getScriptProperties().getProperty(PROPIEDAD_SECRETO);
-  if (!s) throw new Error('SIN_SECRETO: ejecute generarSecretoDeBoletos() en el editor.');
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty(PROPIEDAD_SECRETO);
+  if (!_secretoValido(s) || s === props.getProperty(PROPIEDAD_SECRETO_SESION)) {
+    throw new Error('CONFIGURACION_CRIPTOGRAFICA_INVALIDA');
+  }
+  return s;
+}
+
+function _secretoValido(s) {
+  return typeof s === 'string' && /^[a-fA-F0-9]{64}$/.test(s);
+}
+
+// Nunca recurrir a la clave de los destinos, ni siquiera durante la migración.
+// Leer propiedades en cada petición permite revocación inmediata al rotar.
+function secretoDeSesion() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty(PROPIEDAD_SECRETO_SESION);
+  var destinos = props.getProperty(PROPIEDAD_SECRETO);
+  if (!_secretoValido(s) || !_secretoValido(destinos) || s === destinos) {
+    throw new Error('CONFIGURACION_CRIPTOGRAFICA_INVALIDA');
+  }
   return s;
 }
