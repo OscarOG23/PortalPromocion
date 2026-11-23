@@ -400,10 +400,21 @@ function pintarTablero(t) {
   esquina.scope = 'col';
   esquina.textContent = 'Coordinación';
   cab.appendChild(esquina);
+  // El servidor dice qué destinos tienen acceso administrativo para esta
+  // cuenta; el navegador no lo decide: sin el campo (o vacío) no hay botón.
+  var conPanel = Array.isArray(t.panelAdmin) ? t.panelAdmin : [];
   t.columnas.concat([{ nombre: 'Al día' }]).forEach(function (c) {
     var th = document.createElement('th');
     th.scope = 'col';
     th.textContent = c.nombre;
+    if (c.destino_id && conPanel.indexOf(c.destino_id) !== -1) {
+      var a = nodo('button', 'btn-enlace btn-admin-panel', 'Entrar como administrador');
+      a.type = 'button';
+      a.title = 'Abrir el panel administrativo de ' + c.nombre + ' en una pestaña nueva';
+      a.addEventListener('click', function () { entrarAPanelAdmin(c.destino_id); });
+      th.appendChild(document.createElement('br'));
+      th.appendChild(a);
+    }
     cab.appendChild(th);
   });
   thead.appendChild(cab);
@@ -442,6 +453,28 @@ function pintarFila(usuario, fila, columnas) {
   tr.appendChild(nodo('td', 'cuenta', fila ? fila.reportados + '/' + fila.total : '—'));
   var resumen = tableroActual && tableroActual.filas.filter(function (f) { return f.usuario === usuario; })[0];
   if (resumen && fila) { resumen.reportados = fila.reportados; resumen.total = fila.total; }
+}
+
+function avisoTablero(mensaje) {
+  var aviso = el('tablero-aviso');
+  aviso.textContent = mensaje || '';
+  aviso.hidden = !mensaje;
+}
+
+// El boleto administrativo viaja solo dentro del enlace que se abre en la
+// pestaña nueva: no se escribe en el DOM, no se registra y no se queda en la
+// URL del portal. 'noopener' corta el vínculo de la pestaña nueva con esta.
+function entrarAPanelAdmin(destinoId) {
+  var boleto = leerBoleto();
+  if (!boleto || !destinoId) return;
+  avisoTablero('');
+  llamar('panelAdmin', { boleto: boleto, destino: destinoId }).then(function (r) {
+    if (!r.ok || typeof r.enlace !== 'string' || !r.enlace) {
+      avisoTablero(r.message || 'No se pudo abrir el panel administrativo.');
+      return;
+    }
+    window.open(r.enlace, '_blank', 'noopener');
+  });
 }
 
 function entrarComo(usuario) {
