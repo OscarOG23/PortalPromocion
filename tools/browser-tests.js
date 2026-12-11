@@ -116,8 +116,16 @@ for (const [rol,nombre] of [['NUTRICION','Nutrición'],['PSICOLOGIA','Psicologí
     fetch=(url,opts)=>{var p=JSON.parse(opts.body);calls.push(p);
       if(p.accion==='guardarInforme'){guardadoPrueba=p.args[3];return reply({ok:true});}
       if(p.accion==='enviarInforme'){estadoPrueba='ENVIADO';return reply({ok:true});}
-      return reply({ok:true,estado:estadoPrueba,existe:true,informe:guardadoPrueba,evidencias:[]});};`, `
+      return reply({ok:true,estado:estadoPrueba,existe:true,informe:guardadoPrueba,evidencias:[],
+        sinba:{meses:[{anio:2026,mes:10,consultas:49,estado:'PROVISIONAL'},{anio:2026,mes:9,consultas:null,estado:''}],corte:'2026-12-10'}});};`, `
     check(document.querySelector('#titulo-informe').textContent==='Informe mensual de ${nombre}','Falta título por disciplina');
+    check(!document.querySelector('[data-ruta="nut.consultas"],[data-ruta="psi.consultas.consultas_total"]'),'Sigue pidiendo el total de consultas');
+    check(document.querySelector('#titulo-sinba').textContent==='Su productividad registrada en SINBA','Falta el recuadro de SINBA');
+    check(document.querySelector('#sinba').textContent.includes('49 consultas'),'No muestra la cifra de SINBA');
+    check(document.querySelector('#sinba').textContent.includes('Sin registro en SINBA'),'Mes sin registro mal mostrado');
+    check(document.querySelector('#sinba').textContent.includes('Así cuenta su unidad en el reporte de la Jurisdicción. Lo que no está en SINBA no se ve. SINBA se revisa cada lunes.'),'Falta la nota de SINBA');
+    check(!document.querySelector('#sinba input,#sinba button'),'El recuadro de SINBA no debe ser editable');
+    check(document.title.endsWith('— Nutrición y Salud Mental'),'Falta el nombre Nutrición y Salud Mental');
     check(document.querySelector('#guia-atencion').textContent.includes('Guardar borrador'),'Falta orientación');
     check(entradas().every(i=>i.dataset.ruta.startsWith('${rol}'==='NUTRICION'?'nut.':'psi.')),'Aparecen campos de otra disciplina');
     entradas().forEach(i=>{i.value=i.hasAttribute('data-numero')?'0':'';});S.sucio=true;revisarEnVivo();
@@ -138,6 +146,23 @@ for (const [rol,nombre] of [['NUTRICION','Nutrición'],['PSICOLOGIA','Psicologí
     cargarMes();await tick();check(S.datos.estado==='ENVIADO','La recarga perdió el estado');
   `));
 }
+
+test('atención: SINBA ausente o sin registro no impide capturar',()=>run('atencion',`
+  sessionStorage.setItem('atencion:sesion',JSON.stringify({ses:{token:'prueba',nombre:'Prueba',rol:'NUTRICION',unidad:'U1',porDefecto:{anio:2026,mes:11}}}));
+  var respuestas=[{sinba:null},{},{sinba:{meses:[{anio:2026,mes:11,consultas:null,estado:''},{anio:2026,mes:10,consultas:1,estado:'CERRADO'}],corte:''}}],turno=0;
+  fetch=(url,opts)=>{var p=JSON.parse(opts.body);calls.push(p);
+    if(p.accion!=='informeDelMes') return reply({ok:true});
+    return reply(Object.assign({ok:true,estado:'BORRADOR',existe:true,informe:{nut:{}},evidencias:[]},respuestas[Math.min(turno++,2)]));};`, `
+  for(var i=0;i<2;i++){
+    check(document.querySelector('#sinba').textContent.includes('no se pudo consultar SINBA'),'SINBA ausente mal mostrado ('+i+')');
+    entradas().forEach(function(x){x.value='1';});S.sucio=true;
+    S.datos.evidencias=[{id:'e1',nombre:'Evidencia.pdf',tipo:'application/pdf'}];revisarEnVivo();
+    check(!document.querySelector('#btn-enviar').disabled,'Sin SINBA no deja enviar ('+i+')');
+    S.sucio=false;cargarMes();await tick();
+  }
+  check(document.querySelector('#sinba').textContent.includes('Todavía no hay registro de SINBA para este mes'),'Falta el aviso de mes sin registro');
+  check(document.querySelector('#sinba').textContent.includes('1 consulta') && !document.querySelector('#sinba').textContent.includes('1 consultas'),'Singular mal escrito');
+`));
 
 test('atención: editar durante guardado no envía una versión anterior',()=>run('atencion',`
   sessionStorage.setItem('atencion:sesion',JSON.stringify({ses:{token:'prueba',nombre:'Prueba',rol:'NUTRICION',unidad:'U1',porDefecto:{anio:2026,mes:9}}}));

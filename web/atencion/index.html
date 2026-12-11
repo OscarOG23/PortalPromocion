@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#9F2241">
   <link rel="icon" type="image/png" href="logo-promocion.png">
   <meta name="color-scheme" content="light dark">
-  <title>Atención — Nutrición y Psicología</title>
+  <title>Nutrición y Salud Mental — Nutrición y Psicología</title>
   <link rel="stylesheet" href="estilos.css?v=20261013personal">
   <link rel="stylesheet" href="../navegacion.css?v=20260930">
 </head>
@@ -46,7 +46,7 @@
         <span>ISEM · Jurisdicción Sanitaria XIX Texcoco</span>
       </div>
       <div class="tarjeta-entrada">
-        <h1 id="titulo-entrada">Atención: Nutrición y Psicología</h1>
+        <h1 id="titulo-entrada">Nutrición y Salud Mental</h1>
         <p>Ingrese desde el portal con su cuenta individual y abra el informe de su disciplina.</p>
         <p id="entrada-msg" role="alert"></p>
         <button id="btn-reintentar-entrada" class="btn-principal" type="button" hidden>Intentar de nuevo</button>
@@ -57,7 +57,7 @@
     <!-- Informe del mes ---------------------------------------------------- -->
     <section id="vista-informe" class="vista" hidden aria-labelledby="persona">
       <header class="cabecera">
-        <span class="cabecera-marca"><img class="cabecera-logo" src="logo-promocion-blanco.png" alt="" width="22" height="24"><span id="titulo-informe">Informe mensual de Atención</span></span>
+        <span class="cabecera-marca"><img class="cabecera-logo" src="logo-promocion-blanco.png" alt="" width="22" height="24"><span id="titulo-informe">Informe mensual de Nutrición y Salud Mental</span></span>
         <h1 id="persona" tabindex="-1"></h1>
         <p id="disciplina" class="cabecera-sobre"></p>
         <div class="selector-mes">
@@ -70,7 +70,7 @@
       <section id="guia-atencion" class="guia-atencion" aria-labelledby="titulo-guia-atencion">
         <h2 id="titulo-guia-atencion">Cómo completar su informe</h2>
         <p id="descripcion-disciplina"></p>
-        <p>Este es el registro de Atención que ya utiliza el portal. Si aparece información del mes, revísela antes de modificarla.</p>
+        <p>Este es el registro de Nutrición y Salud Mental que ya utiliza el portal. Si aparece información del mes, revísela antes de modificarla.</p>
         <details>
         <summary>Primera vez: ver pasos para guardar y enviar</summary>
         <ol>
@@ -88,6 +88,7 @@
       <div id="carga-mes" hidden><div class="esq"></div><div class="esq" style="height:220px"></div><div class="esq" style="height:160px"></div></div>
 
       <div id="contenido" hidden>
+        <section id="sinba" class="sinba" aria-labelledby="titulo-sinba"></section>
         <form id="form-informe" novalidate>
           <div id="modulo"></div>
           <div id="alertas" role="status" aria-live="polite"></div>
