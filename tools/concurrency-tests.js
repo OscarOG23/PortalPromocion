@@ -16,12 +16,14 @@ const utility = {
 };
 function environment(){
   const e={now:0,locked:false,waits:[],network:0,rows:[],errors:[],cache:new Map()};
+  const propiedades={SECRETO_SESION:crypto.randomBytes(32).toString('hex'),SECRETO_BOLETOS:crypto.randomBytes(32).toString('hex')};
   e.service={get:k=>{
     const v=e.cache.get(k);return v && v.until>e.now?v.value:null;
   },put:(k,v,ttl)=>e.cache.set(k,{value:v,until:e.now+ttl*1000}),remove:k=>e.cache.delete(k)};
   e.context=()=>{
     let held=false;
     const c=vm.createContext({console:{error:m=>e.errors.push(String(m))},Utilities:utility,
+      PropertiesService:{getScriptProperties:()=>({getProperty:k=>propiedades[k]||null})},
       CacheService:{getScriptCache:()=>e.service},
       LockService:{getScriptLock:()=>({tryLock:ms=>{e.waits.push(ms);if(e.locked)return false;e.locked=held=true;return true;},
         releaseLock:()=>{if(held){e.locked=held=false;}}})},

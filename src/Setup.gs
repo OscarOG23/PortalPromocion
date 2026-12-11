@@ -11,7 +11,7 @@ function _esquema() {
                       'responsable', 'activo']],
     // unidad_id va AL FINAL: agregarla después no mueve ninguna columna.
     [HOJAS.USUARIOS, ['usuario', 'nombre', 'rol', 'coordinacion_id', 'sal', 'huella', 'activo',
-                      'unidad_id', 'alias']],
+                      'unidad_id', 'alias', 'sesiones_desde']],
     [HOJAS.PERSONAL, ['nombre', 'rol', 'unidad', 'clues', 'activo']],
     [HOJAS.FECHAS_NACIMIENTO, ['nombre', 'rol', 'fecha', 'curp']],
     // url_sonda va AL FINAL, por lo mismo que unidad_id.
@@ -232,6 +232,7 @@ function restablecerContrasena(nombreUsuario) {
     throw new Error('No existe el usuario "' + nombreUsuario + '". Usuarios: ' +
                     filas.map(function (f) { return f.usuario; }).join(', '));
   }
+  _exigirColumnaSesionesDesde(filas);
   var contrasena = contrasenaDeUsuario(fila.usuario);
   if (rolDeCuenta(fila) !== ROLES.COORDINACION) {
     // Una persona vuelve a su fecha de nacimiento, no a usuario + '26'.
@@ -244,11 +245,41 @@ function restablecerContrasena(nombreUsuario) {
   }
   fila.sal = generarSal();
   fila.huella = huellaContrasena(fila.sal, contrasena);
+  // Quien tenía la contraseña anterior no debe seguir dentro con su boleto.
+  marcarCierreDeSesiones(fila, Date.now());
   reemplazarFilas(HOJAS.USUARIOS, filas);
   invalidarCatalogo(HOJAS.USUARIOS);
   registrarEvento(Session.getEffectiveUser().getEmail() || 'editor', 'RESTABLECER_CONTRASENA',
                   fila.usuario);
-  Logger.log(fila.usuario + '  ' + contrasena + '   ' + fila.nombre);
+  Logger.log('Contraseña restablecida y sesiones cerradas.');
+}
+
+// Para la hoja USUARIOS creada antes del cierre de sesiones (2026-11-15).
+// Sin esta columna, marcarCierreDeSesiones no se guarda y nada cambia.
+function agregarColumnaSesionesDesde() {
+  return _agregarColumnaAlFinal(HOJAS.USUARIOS, 'sesiones_desde');
+}
+
+function _exigirColumnaSesionesDesde(filas) {
+  if (!filas.length || filas.some(function (f) {
+    return !Object.prototype.hasOwnProperty.call(f, 'sesiones_desde');
+  })) throw new Error('Ejecute agregarColumnaSesionesDesde() primero.');
+}
+
+// Saca de todos los dispositivos a UNA cuenta sin cambiarle la contraseña
+// (celular perdido, persona que dejó la coordinación). Tiene que volver a
+// entrar. Los boletos de 8 horas que ya tenga para un capturador siguen
+// valiendo allá hasta vencer: cada hermano valida por su cuenta.
+function cerrarSesionesDeCuenta(nombreUsuario) {
+  var filas = leerTabla(HOJAS.USUARIOS);
+  var fila = _buscarUsuario(filas, nombreUsuario);
+  if (!fila) throw new Error('No existe el usuario "' + nombreUsuario + '".');
+  _exigirColumnaSesionesDesde(filas);
+  marcarCierreDeSesiones(fila, Date.now());
+  reemplazarFilas(HOJAS.USUARIOS, filas);
+  invalidarCatalogo(HOJAS.USUARIOS);
+  registrarEvento(Session.getEffectiveUser().getEmail() || 'editor', 'CERRAR_SESIONES', fila.usuario);
+  return fila.usuario + ': sesiones cerradas';
 }
 
 // Crea las cuentas de persona que falten a partir de la hoja PERSONAL
@@ -362,12 +393,14 @@ function asignarContrasenasPorFechaNacimiento() {
   var resumen = { cambiadas: plan.cambiar.map(function (c) { return c.usuario + ' / ' + c.nombre; }),
                   problemas: plan.problemas.map(function (p) { return p.nombre + ': ' + p.motivo; }) };
   if (!plan.cambiar.length) { Logger.log('=== Nada que cambiar ==='); return resumen; }
+  _exigirColumnaSesionesDesde(filas);
   var porUsuario = {};
   plan.cambiar.forEach(function (c) { porUsuario[c.usuario] = c.contrasena; });
   filas.forEach(function (f) {
     if (!Object.prototype.hasOwnProperty.call(porUsuario, f.usuario)) return;
     f.sal = generarSal();
     f.huella = huellaContrasena(f.sal, porUsuario[f.usuario]);
+    marcarCierreDeSesiones(f, Date.now());
   });
   reemplazarFilas(HOJAS.USUARIOS, filas);
   invalidarCatalogo(HOJAS.USUARIOS);
@@ -448,8 +481,8 @@ function crearCuentasDePersonal() {
 }
 
 // Sin argumento, solo crea el secreto si no existe. Con `true` lo reemplaza:
-// eso invalida TODOS los boletos emitidos y obliga a las 22 a volver a
-// entrar. En la Fase 2, cada hermano tendrá que recibir el secreto nuevo.
+// eso invalida los boletos de destinos y sondas, sin rotar sesiones del portal.
+// Cada hermano tendrá que recibir el secreto nuevo mediante operación autorizada.
 function generarSecretoDeBoletos(forzar) {
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty(PROPIEDAD_SECRETO) && forzar !== true) {
@@ -462,6 +495,25 @@ function generarSecretoDeBoletos(forzar) {
     registrarEvento(Session.getEffectiveUser().getEmail() || 'editor', 'ROTAR_SECRETO', '');
   }
   Logger.log('SECRETO_BOLETOS ' + (forzar === true ? 'rotado' : 'creado'));
+}
+
+// Solo editor autorizado. Nunca expone el valor ni acepta claves anteriores.
+function generarSecretoDeSesion(forzar) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(PROPIEDAD_SECRETO_SESION) && forzar !== true) {
+    Logger.log('SECRETO_SESION ya existe; no se cambió.');
+    return;
+  }
+  var secreto = generarSal() + generarSal();
+  if (!_secretoValido(secreto) || secreto === props.getProperty(PROPIEDAD_SECRETO)) {
+    throw new Error('CONFIGURACION_CRIPTOGRAFICA_INVALIDA');
+  }
+  props.setProperty(PROPIEDAD_SECRETO_SESION, secreto);
+  if (forzar === true) {
+    registrarEvento(Session.getEffectiveUser().getEmail() || 'editor', 'ROTAR_SECRETO',
+                    PROPIEDAD_SECRETO_SESION);
+  }
+  Logger.log('SECRETO_SESION ' + (forzar === true ? 'rotado' : 'creado'));
 }
 
 // Revisa la hoja DESTINOS y dice qué filas no sirven y por qué. Correrla
@@ -627,9 +679,11 @@ function crearCuentaAdmin(usuario, contrasena, nombre) {
   if (fila && !esAdmin(fila)) throw new Error('"' + usuario + '" ya es una cuenta que no es de admin.');
   var sal = generarSal();
   if (fila) {
+    _exigirColumnaSesionesDesde(filas);
     fila.sal = sal;
     fila.huella = huellaContrasena(sal, contrasena);
     fila.activo = 'TRUE';
+    marcarCierreDeSesiones(fila, Date.now());
     reemplazarFilas(HOJAS.USUARIOS, filas);
   } else {
     escribirFilas(HOJAS.USUARIOS, [{ usuario: usuario, nombre: nombre || 'JURISDICCIÓN SANITARIA XIX TEXCOCO',

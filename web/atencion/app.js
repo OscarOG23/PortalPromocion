@@ -39,9 +39,10 @@ var ETIQUETAS = {
   tema_material: 'Tema del material informativo',
   otro_texto: 'Otro tema: cuál'
 };
-var CAMPOS_NUT = ['consultas', 'orientaciones', 'box_lunch'];
-var CAMPOS_PSI_CONSULTA = ['consultas_total', 'consultas_menores18', 'consultas_60mas', 'consultas_lgbtiq'];
-var SUBGRUPOS_PSI_CONSULTA = ['consultas_menores18', 'consultas_60mas', 'consultas_lgbtiq'];
+// Lo que se CAPTURA (CAMPOS_NUT_CAPTURA y CAMPOS_PSI_CONSULTA_CAPTURA de Modelo.gs):
+// el total de consultas ya no se pide, la cifra oficial es la de SINBA.
+var CAMPOS_NUT = ['orientaciones', 'box_lunch'];
+var CAMPOS_PSI_CONSULTA = ['consultas_menores18', 'consultas_60mas', 'consultas_lgbtiq'];
 var CAMPOS_POBLACION = ['hombres', 'mujeres', 'edad_13_17', 'edad_18_21', 'edad_22_59', 'edad_60mas'];
 var CAMPOS_SEXO = ['hombres', 'mujeres'];
 var CAMPOS_EDAD = ['edad_13_17', 'edad_18_21', 'edad_22_59', 'edad_60mas'];
@@ -242,11 +243,11 @@ function arrancar(ses) {
   S.anio = Number(ses.porDefecto.anio); S.mes = Number(ses.porDefecto.mes);
   $('persona').textContent = ses.nombre || '';
   var disciplina = ses.rol === 'NUTRICION' ? 'Nutrición' : 'Psicología';
-  document.title = 'Informe mensual de ' + disciplina + ' — Atención';
+  document.title = 'Informe mensual de ' + disciplina + ' — Nutrición y Salud Mental';
   if ($('titulo-informe')) $('titulo-informe').textContent = 'Informe mensual de ' + disciplina;
   if ($('descripcion-disciplina')) $('descripcion-disciplina').textContent = ses.rol === 'NUTRICION'
-    ? 'Nutrición: registre consultas, orientaciones alimentarias y box lunch, con sus evidencias.'
-    : 'Psicología: registre consultas, sesiones por tema, población y material informativo, con sus evidencias.';
+    ? 'Nutrición: registre orientaciones alimentarias y box lunch, con sus evidencias. Sus consultas se toman de SINBA.'
+    : 'Psicología: registre consultas por grupo, sesiones por tema, población y material informativo, con sus evidencias. El total de consultas se toma de SINBA.';
   if ($('enlace-guia-atencion')) $('enlace-guia-atencion').href = '../guia-personal/#' + (ses.rol === 'NUTRICION' ? 'nutricion' : 'psicologia');
   $('disciplina').textContent = (ses.rol === 'NUTRICION' ? 'Nutrición' : 'Psicología') +
                                 (ses.unidad ? ' · ' + ses.unidad : '');
@@ -324,7 +325,6 @@ function armarModulo(rol) {
   var cont = $('modulo'); cont.textContent = '';
   if (rol === 'NUTRICION') {
     cont.appendChild(tarjeta('Actividades del mes', 'Escriba 0 donde no hubo.', [el('div', { class: 'campos' }, [
-      campoNumero('nut.consultas', ETIQUETAS.consultas),
       campoNumero('nut.orientaciones', ETIQUETAS.orientaciones),
       campoNumero('nut.box_lunch', ETIQUETAS.box_lunch)
     ])]));
@@ -337,9 +337,8 @@ function armarModulo(rol) {
   }
 
   // Psicología
-  cont.appendChild(tarjeta('Consultas individuales', 'Del total, cuántas fueron a cada grupo. Escriba 0 donde no hubo.', [
-    campoNumero('psi.consultas.consultas_total', 'Total de consultas'),
-    el('p', { class: 'subtitulo', text: 'De ellas' }),
+  cont.appendChild(tarjeta('Consultas individuales por grupo',
+    'De sus consultas del mes, cuántas fueron a cada grupo. Una consulta puede contar en más de un grupo. Escriba 0 donde no hubo.', [
     el('div', { class: 'trio' }, [
       campoNumero('psi.consultas.consultas_menores18', 'Menores de 18'),
       campoNumero('psi.consultas.consultas_60mas', '60 y más'),
@@ -455,14 +454,6 @@ function validarCliente(inf) {
   var psi = inf.psi || {}, v = { consultas: {}, temas: {}, poblacion: {}, material: {} };
   var c = psi.consultas || {};
   CAMPOS_PSI_CONSULTA.forEach(function (k) { v.consultas[k] = _cifra(c[k], ETIQUETAS[k], errores); });
-  if (v.consultas.consultas_total !== null) {
-    SUBGRUPOS_PSI_CONSULTA.forEach(function (k) {
-      if (v.consultas[k] !== null && v.consultas[k] > v.consultas.consultas_total) {
-        errores.push({ msg: ETIQUETAS[k] + ' (' + v.consultas[k] + ') no puede ser mayor que el total de consultas (' +
-                            v.consultas.consultas_total + ').' });
-      }
-    });
-  }
   var t = psi.temas || {}, temasBien = true;
   TEMAS_PSI.forEach(function (tema) {
     var f = t[tema.id] || {};
@@ -593,6 +584,7 @@ function pintarInforme() {
   $('error-guardar').textContent = ''; $('guardado').textContent = '';
   $('error-enviar').textContent = ''; $('error-evidencias').textContent = '';
   pintarAlertas(r.alertas || []);
+  pintarSinba(r.sinba || null);
   $('contenido').hidden = false;
   pintarEvidencias();
   revisarEnVivo();
@@ -615,6 +607,39 @@ function pintarEstado() {
       el('span', { text: 'Importado del formulario anterior.' })]));
   }
   c.hidden = false;
+}
+
+// ---------------------------------------------------------------- SINBA (solo lectura)
+// Consultas de la unidad registradas en SINBA (solo titular), del mes y los 3
+// anteriores. No hay nada que capturar ni corregir aquí: lo que falte se captura en SINBA.
+var NOTA_SINBA = 'Así cuenta su unidad en el reporte de la Jurisdicción. Lo que no está en SINBA no se ve. SINBA se revisa cada lunes.';
+function fechaCorte(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? Number(m[3]) + ' de ' + MESES[Number(m[2]) - 1] + ' de ' + m[1] : '';
+}
+function pintarSinba(sinba) {
+  var c = $('sinba'); c.textContent = '';
+  c.appendChild(el('h2', { id: 'titulo-sinba', text: 'Su productividad registrada en SINBA' }));
+  var meses = sinba && Array.isArray(sinba.meses) ? sinba.meses : null;
+  if (!meses || !meses.length) {
+    c.appendChild(el('p', { class: 'sinba-nota', text: 'Por ahora no se pudo consultar SINBA. Su informe se guarda y se envía igual.' }));
+    return;
+  }
+  if (meses[0].consultas === null || meses[0].consultas === undefined) {
+    c.appendChild(el('p', { class: 'sinba-aviso', text: 'Todavía no hay registro de SINBA para este mes' }));
+  }
+  var lista = el('dl', { class: 'sinba-meses' });
+  meses.forEach(function (m) {
+    var n = m.consultas, texto;
+    if (n === null || n === undefined) texto = 'Sin registro en SINBA';
+    else texto = n + (Number(n) === 1 ? ' consulta' : ' consultas') + (m.estado === 'PROVISIONAL' ? ' · preliminar' : '');
+    lista.appendChild(el('div', { class: 'sinba-mes' }, [el('dt', { text: mesTitulo(Number(m.anio), Number(m.mes)) }),
+                                                        el('dd', { text: texto })]));
+  });
+  c.appendChild(lista);
+  c.appendChild(el('p', { class: 'sinba-nota', text: NOTA_SINBA }));
+  var corte = fechaCorte(sinba.corte);
+  if (corte) c.appendChild(el('p', { class: 'sinba-nota', text: 'Corte de SINBA: ' + corte + '.' }));
 }
 
 function pintarAlertas(alertas) {

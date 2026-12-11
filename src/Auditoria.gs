@@ -1,4 +1,8 @@
-var ACCIONES_AUDITABLES = ['INGRESO', 'RESTABLECER_CONTRASENA', 'ROTAR_SECRETO', 'BAJA_CUENTA', 'VER_COMO'];
+var ACCIONES_AUDITABLES = ['INGRESO', 'RESTABLECER_CONTRASENA', 'ROTAR_SECRETO', 'BAJA_CUENTA', 'VER_COMO',
+                           'BLOQUEO', 'CERRAR_SESIONES'];
+
+// Ocurren dentro de un intento de ingreso: no deben hacerlo esperar.
+var ACCIONES_SIN_ESPERA = ['INGRESO', 'BLOQUEO'];
 
 // La acción se valida antes de tocar la hoja, para que sea comprobable sin
 // SpreadsheetApp: una acción inventada nunca llega a escribirFilas.
@@ -12,7 +16,7 @@ function registrarEvento(usuario, accion, detalle) {
   var lock = LockService.getScriptLock();
   // El ingreso no debe hacer fila varios segundos por un registro opcional.
   // Las acciones administrativas conservan su ventana de escritura.
-  if (!lock.tryLock(accion === 'INGRESO' ? 100 : 5000)) return 0;
+  if (!lock.tryLock(ACCIONES_SIN_ESPERA.indexOf(accion) !== -1 ? 100 : 5000)) return 0;
   try {
     return escribirFilas(HOJAS.AUDITORIA, [{ timestamp: new Date(), usuario: usuario,
                                               accion: accion, detalle: detalle || '' }]);
